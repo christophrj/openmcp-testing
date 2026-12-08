@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 		ServiceProviders: []providers.ServiceProviderSetup{
 			{
 				Name:  "externalsecrets",
-				Image: "ghcr.io/openmcp-project/images/service-provider-externalsecrets:v1.2.5",
+				Image: "ghcr.io/openmcp-project/images/service-provider-external-secrets:v1.2.5",
 			},
 		},
 		PlatformServices: []platformservices.PlatformServiceSetup{
