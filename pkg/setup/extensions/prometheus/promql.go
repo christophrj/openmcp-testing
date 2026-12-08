@@ -20,7 +20,8 @@ import (
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 )
 
-// ObservabilityWindow defines the query range parameters start, end, step and optionally PromQL rate durations.
+// ObservabilityWindow defines the query range parameters start and end
+// The query range step parameter and PromQL $duration placeholder value are derived based on window start and end.
 type ObservabilityWindow struct {
 	// Start parameter passed to the promtool query range execution
 	Start time.Time
@@ -137,13 +138,8 @@ func (p QueryParameters) validate() error {
 	return nil
 }
 
-type Option func(c *QueryParameters)
-
 // Query runs all PromQL queries as range queries in a single promtool Job inside the cluster and prints the results.
-func (p Prometheus) Query(ctx context.Context, cfg *envconf.Config, queries []NamedQuery, params QueryParameters, opts ...Option) ([]QueryResult, error) {
-	for _, o := range opts {
-		o(&params)
-	}
+func (p Prometheus) Query(ctx context.Context, cfg *envconf.Config, queries []NamedQuery, params QueryParameters) ([]QueryResult, error) {
 	if err := params.validate(); err != nil {
 		return nil, err
 	}

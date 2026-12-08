@@ -3,7 +3,6 @@ package prometheus
 import (
 	"context"
 	"embed"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -91,7 +90,7 @@ type Prometheus struct {
 	// Namespace is the Kubernetes namespace where the Prometheus deployment and query jobs will be created.
 	Namespace string
 	// ClusterResourceSuffix is applied when creating cluster scoped resource names to prevent conflicts with existing resources.
-	// E.g. when testing testing against real environments.
+	// E.g. when testing against real environments.
 	ClusterResourceSuffix string
 	// Image defines the version that is used to deploy prometheus and create promtool jobs.
 	Image string
@@ -154,7 +153,7 @@ func (p *Prometheus) Name() string {
 
 // Install installs prometheus with a predefined OpenControlPlane scrape config in the target namespace.
 // If the requested namespace or any cluster wide RBAC definitions conflict with existing resources,
-// the installation fails to prevent tampering resources on real environments.
+// the installation fails to prevent tampering with resources on real environments.
 func (p *Prometheus) Install(ctx context.Context, cfg *envconf.Config) error {
 	klog.Info("installing prometheus...")
 	p.applyDefaults()
@@ -193,66 +192,6 @@ func createIfNotExists(ctx context.Context, cfg *envconf.Config, obj k8s.Object)
 		return fmt.Errorf("failed to create %T %s: %w", obj, obj.GetName(), err)
 	}
 	return nil
-}
-
-// createPrometheusJobSecret reads the cluster kubeconfigs from a source namespace and creates a copy in a destination namespace so the Prometheus pod can mount it.
-// A secret copy additional contains "ca.crt" and "token" keys based on the kubeconfig to use in the prometheus config.
-// It returns the remote cluster's API server host (host:port) extracted from the kubeconfig.
-func createPrometheusJobSecret(ctx context.Context, cfg *envconf.Config, srcRef, dest types.NamespacedName) (string, error) {
-	src := &corev1.Secret{}
-	if err := cfg.Client().Resources().Get(ctx, srcRef.Name, srcRef.Namespace, src); err != nil {
-		return "", fmt.Errorf("failed to get kubeconfig secret %s: %w", srcRef, err)
-	}
-
-	kubeconfigBytes, ok := src.Data["kubeconfig"]
-	if !ok {
-		return "", fmt.Errorf("kubeconfig secret %s has no kubeconfig key", srcRef)
-	}
-	restConfig, err := clientcmd.RESTConfigFromKubeConfig(kubeconfigBytes)
-	if err != nil {
-		return "", fmt.Errorf("failed to parse kubeconfig from secret %s: %w", srcRef, err)
-	}
-
-	var caData []byte
-	switch {
-	case len(restConfig.CAData) > 0:
-		caData = restConfig.CAData
-	case restConfig.CAFile != "":
-		return "", fmt.Errorf("kubeconfig secret %s references a CA file path which is not supported in-cluster", srcRef)
-	}
-
-	tokenBytes := []byte(restConfig.BearerToken)
-	if len(tokenBytes) == 0 && restConfig.BearerTokenFile != "" {
-		return "", fmt.Errorf("kubeconfig secret %s references a bearer token file path which is not supported in-cluster", srcRef)
-	}
-	if len(tokenBytes) == 0 {
-		// Try base64-decoding in case the token is stored encoded (some generators do this)
-		if raw, err := base64.StdEncoding.DecodeString(string(src.Data["token"])); err == nil {
-			tokenBytes = raw
-		} else {
-			tokenBytes = src.Data["token"]
-		}
-	}
-
-	data := map[string][]byte{
-		"kubeconfig": kubeconfigBytes,
-	}
-	if len(caData) > 0 {
-		data["ca.crt"] = caData
-	}
-	if len(tokenBytes) > 0 {
-		data["token"] = tokenBytes
-	}
-
-	copy := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      dest.Name,
-			Namespace: dest.Namespace,
-		},
-		Data: data,
-		Type: src.Type,
-	}
-	return strings.TrimPrefix(restConfig.Host, "https://"), createIfNotExists(ctx, cfg, copy)
 }
 
 func (p *Prometheus) rbacIfNotExists(ctx context.Context, c *envconf.Config) error {
@@ -443,6 +382,38 @@ func findClusterRequest(ctx context.Context, cfg *envconf.Config, key types.Name
 		return nil, err
 	}
 	return cr, nil
+}
+
+// createPrometheusJobSecret reads the cluster kubeconfigs from a source namespace and creates a copy in a destination namespace so the Prometheus pod can mount it.
+// A secret copy additional contains "ca.crt" and "token" keys based on the kubeconfig to use in the prometheus config.
+// It returns the remote cluster's API server host (host:port) extracted from the kubeconfig.
+func createPrometheusJobSecret(ctx context.Context, cfg *envconf.Config, srcRef, dest types.NamespacedName) (string, error) {
+	src := &corev1.Secret{}
+	if err := cfg.Client().Resources().Get(ctx, srcRef.Name, srcRef.Namespace, src); err != nil {
+		return "", fmt.Errorf("failed to get kubeconfig secret %s: %w", srcRef, err)
+	}
+	kubeconfigBytes, ok := src.Data["kubeconfig"]
+	if !ok {
+		return "", fmt.Errorf("kubeconfig secret %s has no kubeconfig key", srcRef)
+	}
+	restConfig, err := clientcmd.RESTConfigFromKubeConfig(kubeconfigBytes)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse kubeconfig from secret %s: %w", srcRef, err)
+	}
+	data := map[string][]byte{
+		"kubeconfig": kubeconfigBytes,
+		"ca.crt":     restConfig.CAData,
+		"token":      []byte(restConfig.BearerToken),
+	}
+	copy := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      dest.Name,
+			Namespace: dest.Namespace,
+		},
+		Data: data,
+		Type: src.Type,
+	}
+	return strings.TrimPrefix(restConfig.Host, "https://"), createIfNotExists(ctx, cfg, copy)
 }
 
 func newConfigWithNamespace(cfg *envconf.Config, namespace string) *envconf.Config {
