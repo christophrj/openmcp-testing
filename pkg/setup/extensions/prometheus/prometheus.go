@@ -22,11 +22,9 @@ import (
 	"sigs.k8s.io/e2e-framework/klient/wait/conditions"
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 
-	clustersv1alpha1 "github.com/openmcp-project/openmcp-operator/api/clusters/v1alpha1"
 	libutils "github.com/openmcp-project/openmcp-operator/lib/utils"
 
 	"github.com/openmcp-project/openmcp-testing/internal"
-	openmcpconditions "github.com/openmcp-project/openmcp-testing/pkg/conditions"
 	"github.com/openmcp-project/openmcp-testing/pkg/resources"
 	"github.com/openmcp-project/openmcp-testing/pkg/setup/extensions"
 )
@@ -327,9 +325,6 @@ func (p *Prometheus) AddClusters(ctx context.Context, cfg *envconf.Config, targe
 		arObj, err := resources.CreateObjectFromTemplate(ctx, newConfigWithNamespace(cfg, p.Namespace), accessRequestTemplate, arData)
 		if err != nil {
 			return fmt.Errorf("failed to create access request based on cluster request %q: %w", crKey, err)
-		}
-		if err := wait.For(openmcpconditions.Status(arObj, cfg, "phase", clustersv1alpha1.AccessRequestGranted)); err != nil {
-			return fmt.Errorf("access request for cluster request %q not granted: %w", crKey, err)
 		}
 		if err := wait.For(func(ctx context.Context) (bool, error) {
 			if err := cfg.Client().Resources().Get(ctx, arObj.GetName(), arObj.GetNamespace(), arObj); err != nil {
